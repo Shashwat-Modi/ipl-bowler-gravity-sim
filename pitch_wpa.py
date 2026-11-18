@@ -31,6 +31,12 @@ from rr_optimizer import (BOWLERS, DEFEND_TARGET, FINAL_SEED, N_FINAL, N_OVERS, 
                           check_schedule, fmt_schedule, optimise, paired_diff, win_prob)
 from rr_roster import MIDDLE, PACE, rr_overs_2026
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 INNINGS = 2
 
 

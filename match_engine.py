@@ -36,6 +36,12 @@ from sklearn.linear_model import LogisticRegression
 from player_features import PHASES
 from train_model import FEATURES, MODEL_PATH, RRR_CAP
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 DATA_PATH = Path("data") / "features_with_players.parquet"
 SNAPSHOT_PATH = Path("data") / "player_snapshot.pkl"
 
@@ -74,7 +80,7 @@ def tilt(ctx: Context, p: np.ndarray, theta) -> np.ndarray:
     if not np.any(theta):
         return p
     w = p * np.exp(np.multiply.outer(theta, ctx.runs) if theta.ndim else theta * ctx.runs)
-    return w / w.sum(axis=1, keepdims=True)
+    return w / (w.sum(axis=1, keepdims=True) + SM_EPS)
 
 
 def phase_index(over0) -> np.ndarray:
@@ -110,8 +116,8 @@ def load_context(calibrated: bool = True) -> Context:
                                     wkts=("is_bowler_wicket", "sum")).reindex(PHASES)
     league_rows = pd.DataFrame({
         "phase_balls": 0.0, "role_ratio": 1.0,
-        "bowler_phase_adj_economy": (6 * lg["conceded"] / lg["n"]).to_numpy(),
-        "bowler_phase_wicket_rate": (lg["wkts"] / lg["n"]).to_numpy(),
+        "bowler_phase_adj_economy": (6 * lg["conceded"] / (lg["n"] + SM_EPS)).to_numpy(),
+        "bowler_phase_wicket_rate": (lg["wkts"] / (lg["n"] + SM_EPS)).to_numpy(),
     }, index=pd.MultiIndex.from_product([[LEAGUE_AVG], PHASES], names=["bowler", "phase"]))
     phase = pd.concat([snap["bowler_phase"], league_rows])
     names = pd.Index(phase.index.get_level_values("bowler").unique())
@@ -215,7 +221,7 @@ def expected_over(ctx: Context, state: dict, names, over0: int, innings: int,
                     innings=innings, target=target, venue_mult=venue_mult)
         p = tilt(ctx, ctx.model.predict_proba(X), ctx.tilt_mu)
         pe = p[:, ctx.i_extra]
-        pl = 1 - pe
+        pl = 1 - pe + SM_EPS
         # Per legal ball: legal outcomes renormalised, plus expected wides before it.
         runs = (p @ legal_runs) / pl + pe / pl
         pw = p[:, ctx.i_wicket] / pl

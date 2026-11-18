@@ -41,6 +41,12 @@ from match_engine import (bowling_win_value, chase_success_model, expected_over,
                           simulate_innings, start_state, take)
 from rr_roster import core_bowlers, roles, short_codes
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 MAX_OVERS = 4
 N_OVERS = 20
 BEAM_WIDTH = 200
@@ -53,7 +59,7 @@ N_SCREEN = 300
 SHORTLIST = 12
 N_SHORTLIST = 4000
 N_FINAL = 20_000
-SCREEN_SEED, SHORTLIST_SEED, FINAL_SEED = 101, 202, 2026
+SCREEN_SEED, SHORTLIST_SEED, FINAL_SEED = SM_SEED, SM_SEED + 1, SM_SEED + 2  # distinct streams
 
 BOWLERS = core_bowlers()
 ROLES = roles(BOWLERS)

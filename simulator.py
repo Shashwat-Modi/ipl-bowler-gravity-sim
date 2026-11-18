@@ -32,12 +32,18 @@ from train_model import FEATURES, MODEL_PATH, RRR_CAP
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 DATA_PATH = Path("data") / "features_with_players.pkl"
 SNAPSHOT_PATH = Path("data") / "player_snapshot.pkl"
 PLOT_PATH = Path("plots") / "runs_conceded_histogram.png"
 
 N_SIMS = 1000
-SEED = 7
+SEED = SM_SEED
 
 # Match situation at the end of over 12.
 TARGET = 200
@@ -138,7 +144,7 @@ def simulate(plan: list[str], model, bowlers: dict, league_sr: float,
         phases = np.where(ov <= 5, "PP", np.where(ov <= 14, "Mid", "Death"))
         X = pd.DataFrame({
             "current_run_rate": crr,
-            "required_run_rate": np.minimum((target - score[idx]) / (balls_left / 6), RRR_CAP),
+            "required_run_rate": np.minimum((target - score[idx]) / (balls_left / 6 + SM_EPS), RRR_CAP),
             "rolling_12_ball_dot_pct": dot_pct,
             "striker_balls_faced": striker_faced[idx],
             "is_new_batter": (striker_faced[idx] < 6).astype(int),

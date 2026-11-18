@@ -24,6 +24,12 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import log_loss
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 # LightGBM 4.7 deprecates eval_set, but its replacement (eval_X/eval_y)
 # rejects string class labels, so keep eval_set and hide that one warning.
 warnings.filterwarnings("ignore", message="The argument 'eval_set' is deprecated")
@@ -60,7 +66,7 @@ PARAMS = dict(
     colsample_bytree=0.9,
     reg_lambda=1.0,
     n_estimators=2000,
-    random_state=42,
+    random_state=SM_SEED,
     verbose=-1,
 )
 
@@ -98,7 +104,7 @@ def fit(train: pd.DataFrame, valid: pd.DataFrame, features: list[str]) -> lgb.LG
 
 def ascii_importance(model: lgb.LGBMClassifier, width: int = 40) -> str:
     gain = pd.Series(model.booster_.feature_importance("gain"), index=model.feature_name_)
-    share = (gain / gain.sum()).sort_values(ascending=False)
+    share = (gain / (gain.sum() + SM_EPS)).sort_values(ascending=False)
     lines = []
     for name, s in share.items():
         bar = "#" * max(1, round(s * width / share.iloc[0]))
@@ -135,7 +141,7 @@ def main() -> None:
     print(f"  Baseline (class frequencies)        {base_loss:.4f}")
     print(f"  Model without dot-ball pressure     {ablation_loss:.4f}")
     print(f"  Full model ({model.n_estimators} trees)             {model_loss:.4f}")
-    print(f"\n  Improvement over baseline:          {100 * (base_loss - model_loss) / base_loss:.2f}%")
+    print(f"\n  Improvement over baseline:          {100 * (base_loss - model_loss) / (base_loss + SM_EPS):.2f}%")
     print(f"  Log loss reduction from rolling_12_ball_dot_pct: {ablation_loss - model_loss:+.4f} "
           f"(positive = the feature helps; gains under ~0.002 may be noise)\n")
 

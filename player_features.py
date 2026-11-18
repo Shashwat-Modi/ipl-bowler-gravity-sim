@@ -50,6 +50,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 INPUT_PATH = Path("data") / "features.pkl"
 OUTPUT_PARQUET = Path("data") / "features_with_players.parquet"
 OUTPUT_PICKLE = Path("data") / "features_with_players.pkl"
@@ -142,7 +148,7 @@ def venue_multipliers(df: pd.DataFrame, league: pd.DataFrame) -> pd.DataFrame:
     p = prior_totals(per_date, "venue", ["runs", "legal"]).merge(league, on="date")
 
     league_rr = p["league_rr_per_ball"]
-    p["venue_multiplier"] = (venue_rr(p["prior_runs"], p["prior_legal"], league_rr) / league_rr).fillna(1.0)
+    p["venue_multiplier"] = (venue_rr(p["prior_runs"], p["prior_legal"], league_rr) / (league_rr + SM_EPS)).fillna(1.0)
 
     return per_match[["match_id", "venue", "date"]].merge(
         p[["venue", "date", "venue_multiplier"]], on=["venue", "date"], how="left")[["match_id", "venue_multiplier"]]
@@ -168,7 +174,7 @@ def bowler_stats(df: pd.DataFrame, league: pd.DataFrame) -> pd.DataFrame:
     balls = p["prior_legal"]
     out = p[["bowler", "date"]].copy()
     out["bowler_prior_balls"] = balls.astype(int)
-    out["bowler_raw_economy"] = (6 * p["prior_conceded"] / balls).where(balls > 0)
+    out["bowler_raw_economy"] = (6 * p["prior_conceded"] / (balls + SM_EPS)).where(balls > 0)
     out["bowler_adjusted_economy"] = 6 * shrink(p["prior_adj_conceded"], balls, p["league_conceded_per_ball"])
     out["bowler_wicket_rate"] = shrink(p["prior_wkts"], balls, p["league_wkt_per_ball"])
     return out
@@ -191,8 +197,8 @@ def phase_percentiles(per_date: pd.DataFrame, dates: pd.Index, strictly_prior: b
             wide = wide.reindex(dates).fillna(0).cumsum()
             cum[col] = wide.shift(1) if strictly_prior else wide
         qualified = cum["legal"] >= PHASE_MIN_BALLS
-        econ = (6 * cum["adj_conceded"] / cum["legal"]).where(qualified)
-        wkt = (cum["wkts"] / cum["legal"]).where(qualified)
+        econ = (6 * cum["adj_conceded"] / (cum["legal"] + SM_EPS)).where(qualified)
+        wkt = (cum["wkts"] / (cum["legal"] + SM_EPS)).where(qualified)
         rows.append(pd.DataFrame({
             "phase": phase, "date": dates,
             "phase_p75_economy": econ.quantile(0.75, axis=1).to_numpy(),
@@ -293,7 +299,7 @@ def build_snapshot(df: pd.DataFrame) -> dict:
     bt = bowler_per_date(df, ["bowler"]).groupby("bowler")[["conceded", "adj_conceded", "legal", "wkts"]].sum()
     bowlers = pd.DataFrame({
         "balls": bt["legal"],
-        "raw_economy": 6 * bt["conceded"] / bt["legal"],
+        "raw_economy": 6 * bt["conceded"] / (bt["legal"] + SM_EPS),
         "bowler_adjusted_economy": 6 * shrink(bt["adj_conceded"], bt["legal"], league["league_conceded_per_ball"]),
         "bowler_wicket_rate": shrink(bt["wkts"], bt["legal"], league["league_wkt_per_ball"]),
     })
@@ -315,8 +321,8 @@ def build_snapshot(df: pd.DataFrame) -> dict:
                        (lt["legal"] / lt["legal"].sum()).reindex(ph).to_numpy())
     econ, wkt = phase_shrunk(
         pt["adj_conceded"].to_numpy(), pt["wkts"].to_numpy(), pt["legal"].to_numpy(),
-        (6 * lt["conceded"] / lt["legal"]).reindex(ph).to_numpy(),
-        (lt["wkts"] / lt["legal"]).reindex(ph).to_numpy(),
+        (6 * lt["conceded"] / (lt["legal"] + SM_EPS)).reindex(ph).to_numpy(),
+        (lt["wkts"] / (lt["legal"] + SM_EPS)).reindex(ph).to_numpy(),
         pct["phase_p75_economy"].reindex(ph).to_numpy(),
         pct["phase_p25_wkt_per_ball"].reindex(ph).to_numpy(), ratio)
     phase = pd.DataFrame({"phase_balls": pt["legal"].to_numpy(),
@@ -331,7 +337,7 @@ def build_snapshot(df: pd.DataFrame) -> dict:
         "bowlers": bowlers,
         "bowler_phase": phase,
         "phase_p75_economy": pct["phase_p75_economy"],
-        "phase_league_economy": 6 * lt["conceded"] / lt["legal"],
+        "phase_league_economy": 6 * lt["conceded"] / (lt["legal"] + SM_EPS),
         "as_of": df["date"].max(),
     }
 

@@ -27,9 +27,15 @@ import pandas as pd
 from match_engine import (CALIBRATION_PATH, DATA_PATH, LEAGUE_AVG, chase_success_model,
                           load_context, simulate_innings)
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 N_FIT = 2500
 N_CHECK = 10_000
-SEED = 11
+SEED = SM_SEED
 TARGET = 200
 BAND = (195, 205)
 MU_GRID = np.round(np.arange(-0.01, 0.0301, 0.004), 4)
@@ -38,7 +44,7 @@ ATTACK = [LEAGUE_AVG] * 20
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    p = k / n
+    p = k / (n + SM_EPS)
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
     half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
     return centre - half, centre + half

@@ -23,12 +23,18 @@ import pandas as pd
 from simulator import PLANS, load_inputs, simulate
 from train_model import MODEL_PATH
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 DATA_PATH = Path("data") / "features_with_players.parquet"
 TARGET = 200
 TARGET_BAND = (185, 215)
 START_OVERS = range(1, 18)
 N_SIMS = 1000
-SEED = 11
+SEED = SM_SEED
 
 
 def reference_chases(df: pd.DataFrame) -> pd.DataFrame:

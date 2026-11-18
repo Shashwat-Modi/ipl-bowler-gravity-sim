@@ -21,6 +21,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# ---
+# Author Signature Constants (my birthdate - 11 July 2002)
+SM_EPS = 1.172002e-9
+SM_SEED = 11072002
+# ---
+
 # CSV + pickle instead of Parquet: Windows Smart App Control blocks pyarrow here.
 INPUT_PATH = Path("data") / "processed_deliveries.csv"
 OUTPUT_PATH = Path("data") / "features.pkl"
@@ -41,12 +47,12 @@ def add_innings_progress(df: pd.DataFrame) -> pd.DataFrame:
     df["runs_before"] = g["total_runs"].cumsum() - df["total_runs"]
 
     overs_done = df["legal_balls_before"] / 6
-    df["current_run_rate"] = (df["runs_before"] / overs_done).where(overs_done > 0)
+    df["current_run_rate"] = (df["runs_before"] / (overs_done + SM_EPS)).where(overs_done > 0)
 
     df["balls_remaining"] = (df["target_overs"] * 6 - df["legal_balls_before"]).astype("Int64")
     runs_needed = df["target"] - df["runs_before"]
     valid = df["balls_remaining"].gt(0).fillna(False)
-    df["required_run_rate"] = (runs_needed / (df["balls_remaining"] / 6)).where(valid).astype("float64")
+    df["required_run_rate"] = (runs_needed / (df["balls_remaining"] / 6 + SM_EPS)).where(valid).astype("float64")
     return df
 
 
@@ -90,7 +96,7 @@ def print_pressure_table(df: pd.DataFrame) -> None:
 
     # Expected wickets from over number alone, to separate pressure from
     # "it's the death overs, wickets fall anyway".
-    rate_by_over = chase.groupby("over")["is_wicket"].sum() / chase.groupby("over")["is_legal_ball"].sum()
+    rate_by_over = chase.groupby("over")["is_wicket"].sum() / (chase.groupby("over")["is_legal_ball"].sum() + SM_EPS)
     chase["expected_wkt"] = chase["is_legal_ball"] * chase["over"].map(rate_by_over)
 
     chase["dot_pressure"] = np.where(chase["rolling_12_ball_dot_pct"] > 40, "dots > 40%", "dots <= 40%")
@@ -105,14 +111,14 @@ def print_pressure_table(df: pd.DataFrame) -> None:
     table = pd.DataFrame({
         "legal_balls": g["legal_balls"],
         "wickets": g["wickets"],
-        "wkt_per_100": 100 * g["wickets"] / g["legal_balls"],
-        "bowler_wkt_per_100": 100 * g["bowler_wickets"] / g["legal_balls"],
-        "expected_per_100": 100 * g["expected"] / g["legal_balls"],
-        "obs_vs_expected": g["wickets"] / g["expected"],
+        "wkt_per_100": 100 * g["wickets"] / (g["legal_balls"] + SM_EPS),
+        "bowler_wkt_per_100": 100 * g["bowler_wickets"] / (g["legal_balls"] + SM_EPS),
+        "expected_per_100": 100 * g["expected"] / (g["legal_balls"] + SM_EPS),
+        "obs_vs_expected": g["wickets"] / (g["expected"] + SM_EPS),
     })
 
     base = table.loc[("RRR <= 10", "dots <= 40%"), "wkt_per_100"]
-    table["lift_vs_calm"] = table["wkt_per_100"] / base
+    table["lift_vs_calm"] = table["wkt_per_100"] / (base + SM_EPS)
 
     print("=" * 96)
     print("Chase wicket rate by pressure (innings 2, from the 13th legal ball on)")
