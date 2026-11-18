@@ -22,16 +22,33 @@ All scenarios are Rajasthan Royals at Sawai Mansingh Stadium, Jaipur. The bowler
 | Does the consecutive-over rule help? | **No.** Rule B minus Rule A: −0.15 win points bowling first, +0.23 defending 200. Repeat runs show the same thing: under ±1 point. |
 | Does dot-ball pressure create wickets for the partner? | **No.** +0.020 wickets per over (95% CI −0.016 to +0.056). The test could detect a change of ±17%. |
 | Do batters "release" the pressure against the partner? | **No.** −0.21 runs in the partner's next over (95% CI −0.51 to +0.12). The test could detect a change of ±0.44 runs. |
-| Does the engine beat a sensible captain? | **Yes, modestly.** +2.6 to +4.2 win-probability points when defending 200, depending on the model's training seed. The intervals within each run are about ±0.4. |
+| Does the engine beat a sensible captain? | **Yes, modestly.** **+3.0 win-probability points** when defending 200, averaged over 5 model training seeds (the gain ranges from +2.0 to +4.5 across seeds). |
 
-Defending 200, latest run:
+### Seed-stabilised result (defending 200)
+The ball model was trained five times, with seeds `SM_SEED` to `SM_SEED + 4`. Each model got its own simulator calibration and its own optimizer run (`seed_ensemble.py`).
 
-| Plan | RR win % | Runs conceded | WPA of the engine |
-|---|---|---|---|
-| Captain template (data-led) | 50.3% | 186.2 | +3.9 ± 0.4 |
-| Captain template (spearhead) | 50.0% | 186.3 | +4.2 ± 0.4 |
-| Engine, conventional roles only | 52.5% | 185.4 | +1.7 ± 0.3 |
-| **Engine, unrestricted** | **54.1%** | **184.9** | — |
+| | Mean across 5 seeds | Spread across seeds |
+|---|---|---|
+| WPA of each seed's own optimal plan vs captain (data-led) | **+2.91 pts** | sd 0.97, range +1.88 to +3.99 |
+| WPA of each seed's own optimal plan vs captain (spearhead) | **+2.92 pts** | sd 0.98, range +1.88 to +4.16 |
+| WPA of the single most consistent plan vs captain (data-led) | **+3.03 pts** | sd 0.81, range +2.02 to +4.18 |
+| WPA of the single most consistent plan vs captain (spearhead) | **+3.04 pts** | sd 0.87, range +2.15 to +4.47 |
+| RR win %: most consistent plan vs captain templates | **55.7%** vs 52.7% | |
+
+The intervals within each model are about ±0.4 points; the spread across seeds is larger than that.
+
+**Most consistent sequence.** Every seed's optimal plan and top-5 shortlist were pooled (25 plans), and each plan was scored under all five models. This plan had the highest win percentage averaged across the five models:
+
+```
+1:BUR 2:ARC 3:BUR 4:ARC 5:BUR 6:ARC 7:BRI 8:JAD 9:BRI 10:JAD
+11:BRI 12:PUN 13:JAD 14:BRI 15:JAD 16:PUN 17:BUR 18:PUN 19:ARC 20:PUN
+```
+`ARC` Jofra Archer · `BUR` Nandre Burger · `BRI` Brijesh Sharma · `JAD` Ravindra Jadeja · `PUN` Yash Raj Punja
+
+Each seed's own optimal plan was different, and the top six pooled plans are within 0.3 points of each other on average. The pattern they share matters more than the exact order:
+- Burger and Archer bowl the whole powerplay.
+- Brijesh and Jadeja carry the middle overs.
+- Archer bowls the 19th.
 
 ## How it works
 
@@ -94,7 +111,8 @@ To fix this, each simulated innings draws a match-conditions effect θ ~ N(μ, �
 ## Limitations
 
 - **Bowler identity is a weak signal.** In the data, only about 37% of a bowler's past death-over economy edge persists, and the model captures about 60% of that. This caps what any bowling plan can be worth.
-- **The exact optimal sequence isn't stable.** Many plans finish within a fraction of a point of each other, and retraining the model with a different seed changes which one comes first. The size of the gain over a captain's template holds up much better than any single sequence. Read the recommended plan as one of a family of near-equivalent plans.
+- **The exact optimal sequence isn't stable.** All five training seeds gave a different optimal plan, and the leading plans finish within a fraction of a point of each other. The gain over a captain's template holds up better (positive under every seed), but it still varies from about +2 to +4.5 points.
+- **The consistent plan gives Punja three death overs (16, 18 and 20).** Punja is a middle-overs spinner with very little death-over history (18 balls). All five models prefer this plan, but they share the same features and player stats, so agreement between seeds isn't independent evidence. Treat the death-over assignment as a hypothesis to test, not a recommendation.
 - **Simplifications:**
   - batters are league-average;
   - extras are simulated as wides;
@@ -119,6 +137,7 @@ python player_features.py      # leak-free player form + current-form snapshot
 python train_model.py          # LightGBM ball model -> lgbm_model.pkl
 python calibration.py          # fit + validate the simulator
 python pitch_wpa.py            # captain baselines vs optimal engine (defending 200)
+python seed_ensemble.py        # 5 training seeds: averaged WPA + most consistent plan
 python rr_optimizer.py         # Rule A vs Rule B, both innings
 python release_valve.py        # pressure / release-valve test
 ```
