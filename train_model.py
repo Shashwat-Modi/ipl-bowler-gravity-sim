@@ -28,12 +28,22 @@ from sklearn.metrics import log_loss
 # rejects string class labels, so keep eval_set and hide that one warning.
 warnings.filterwarnings("ignore", message="The argument 'eval_set' is deprecated")
 
-DATA_PATH = Path("data") / "features.parquet"
+DATA_PATH = Path("data") / "features_with_players.parquet"
 MODEL_PATH = Path("lgbm_model.pkl")
 
 FEATURES = [
     "current_run_rate", "required_run_rate", "rolling_12_ball_dot_pct",
     "striker_balls_faced", "is_new_batter", "legal_balls_before", "wickets_fallen",
+    # Venue-adjusted, shrunk striker stats from player_features.py
+    "striker_adjusted_strike_rate",
+    # Bowler quality for the current over's phase (PP / Mid / Death).
+    # Overall bowler economy/wicket rate are deliberately left out: with them in,
+    # the model leaned on overall economy and rated Jadeja the best death bowler
+    # despite his poor death record. Phase-only stats give the same log loss
+    # and respect phase suitability.
+    "bowler_phase_adj_economy", "bowler_phase_wicket_rate",
+    # Setting a total vs chasing, and how high-scoring the ground is
+    "innings", "venue_multiplier",
 ]
 CLASSES = ["0", "1", "2", "3", "4", "6", "wicket", "extra"]
 TEST_SEASON = 2026
@@ -81,6 +91,8 @@ def fit(train: pd.DataFrame, valid: pd.DataFrame, features: list[str]) -> lgb.LG
     full = pd.concat([train, valid])
     model = lgb.LGBMClassifier(**{**PARAMS, "n_estimators": best})
     model.fit(full[features], full["outcome"])
+    # Validation-season log loss of the probe model (before the refit saw that season).
+    model.valid_logloss_ = probe.best_score_["valid_0"]["multi_logloss"]
     return model
 
 
@@ -90,7 +102,7 @@ def ascii_importance(model: lgb.LGBMClassifier, width: int = 40) -> str:
     lines = []
     for name, s in share.items():
         bar = "#" * max(1, round(s * width / share.iloc[0]))
-        lines.append(f"  {name:<26} {bar:<{width}} {100 * s:5.1f}%")
+        lines.append(f"  {name:<30} {bar:<{width}} {100 * s:5.1f}%")
     return "\n".join(lines)
 
 
@@ -119,6 +131,7 @@ def main() -> None:
     print("=" * 70)
     print(f"Test log loss on {TEST_SEASON} (lower is better)")
     print("=" * 70)
+    print(f"  Validation log loss ({VALID_SEASON}, picks tree count)  {model.valid_logloss_:.4f}")
     print(f"  Baseline (class frequencies)        {base_loss:.4f}")
     print(f"  Model without dot-ball pressure     {ablation_loss:.4f}")
     print(f"  Full model ({model.n_estimators} trees)             {model_loss:.4f}")

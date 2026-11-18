@@ -1,7 +1,7 @@
 # IPL Bowler Gravity & Consecutive Over Simulation (RR Strategy)
 
 ## Business Objective
-Evaluate a proposed rule change (allowing bowlers to bowl consecutive overs in T20s) for the Rajasthan Royals Data Science team. We hypothesize that extending a restrictive bowler's spell forces batters into mathematically risky shots due to compounding Required Run Rate (RRR) pressure.
+Evaluate a proposed rule change (allowing bowlers to bowl consecutive overs in T20s). We hypothesize that extending a restrictive bowler's spell forces batters into mathematically risky shots due to compounding Required Run Rate (RRR) pressure.
 
 ## The "Gravity" Concept
 Elite bowlers create pressure (dot balls, low economy) that often results in wickets for their partner in the following over. We need to quantify this "cross-over pressure" to build a true Wicket Impact metric.

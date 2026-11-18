@@ -21,8 +21,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-INPUT_PATH = Path("data") / "processed_deliveries.parquet"
-OUTPUT_PATH = Path("data") / "features.parquet"
+# CSV + pickle instead of Parquet: Windows Smart App Control blocks pyarrow here.
+INPUT_PATH = Path("data") / "processed_deliveries.csv"
+OUTPUT_PATH = Path("data") / "features.pkl"
 
 WINDOW = 12
 NEW_BATTER_BALLS = 6
@@ -121,8 +122,16 @@ def print_pressure_table(df: pd.DataFrame) -> None:
     print("lift_vs_calm = wicket rate relative to the low-pressure cell (RRR <= 10, dots <= 40%).")
 
 
+def load_deliveries(path: Path) -> pd.DataFrame:
+    """Read the CSV and restore the types the parser produced."""
+    df = pd.read_csv(path, dtype={"match_id": str}, parse_dates=["date"])
+    for col in ("season", "target", "target_overs"):
+        df[col] = df[col].astype("Int64")
+    return df
+
+
 def main() -> None:
-    df = pd.read_parquet(INPUT_PATH)
+    df = load_deliveries(INPUT_PATH)
     # Parser output is already in ball order; sort defensively.
     df = df.sort_values(["match_id", "innings", "over", "delivery"], kind="stable").reset_index(drop=True)
 
@@ -130,7 +139,7 @@ def main() -> None:
     df = add_rolling_dot_pct(df)
     df = add_striker_features(df)
 
-    df.to_parquet(OUTPUT_PATH, index=False)
+    df.to_pickle(OUTPUT_PATH)
     print(f"Saved {len(df):,} rows x {df.shape[1]} columns to {OUTPUT_PATH}\n")
 
     print_pressure_table(df)
