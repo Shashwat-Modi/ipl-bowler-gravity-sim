@@ -1,153 +1,161 @@
-# IPL 20-Over Match Engine & Strategy Simulator
+# IPL Match Engine, Tactics Tests & 2027 Squad-Fit Valuation
 
-A ball-by-ball IPL match engine, built from four seasons of Cricsheet data (2023–2026), that tests bowling tactics by simulation and searches for the best 20-over bowling plan.
+A ball-by-ball IPL match engine built from four seasons of Cricsheet data (2023–2026: 293 matches, 69,764 deliveries). It tests bowling tactics by simulation, checks popular cricket beliefs against real data, and values auction bowlers by how many points of win probability they add to a specific bowling unit.
 
 ## The story
 
-The project started as a test of a tactical gimmick: **what if a bowler could bowl two overs in a row (12 consecutive balls)?** Behind it sat a popular idea: dot-ball "pressure" from one bowler creates wickets for the bowler at the other end.
+1. **The question.** Should a bowler be allowed to bowl two overs in a row (a 12-ball spell)? Behind that idea sits a common belief: dot-ball "pressure" and "momentum" carry over into the next over.
+2. **The myth didn't survive the data.**
+   - Across the whole match, the best plan with a consecutive pair allowed is within about a quarter of a win-probability point of the best standard plan.
+   - Pressure from one bowler doesn't create wickets for his partner.
+   - A bowler who has just taken a wicket or bowled a tight over doesn't carry a measurable hot hand into his next over.
+3. **One exception: the death-overs "Desperation Climax".**
+   - At the start of over 19, with 20–24 runs needed, letting an elite death bowler (Bumrah-class) bowl both remaining overs is worth **+6.2 to +6.9 win-probability points** over the best legal order.
+   - For RR's own death pair the same card is worth at most +2.4.
+   - The rule has value in one narrow situation, and only if you have the bowler for it.
+4. **I caught a modelling bug and rebuilt the model.**
+   - The first ball model was a free LightGBM classifier. In thin data at the death it learned a non-monotone bowler response: a 12.0-economy bowler was predicted to concede *less* than a 10.0.
+   - That artefact drove an early headline (a +3.0 point rotation gain and "never bowl Burger at the 20th").
+   - I replaced it with `structured_model.py`: LightGBM for the match context, plus a monotone parametric layer for the bowler. Test log loss is unchanged (1.6136 vs 1.6132), and a better bowler is never predicted to be worse.
+   - The rotation gain re-measured at **+2.0 points**.
+5. **I extended the engine into a 2027 Squad-Fit tool.**
+   - For each available auction bowler: the win probability he adds to RR's 2027 unit, with an honest uncertainty band, his best 20-over role, and a reliability badge saying how much of his record is skill and how much is noise.
 
-The data says no.
+## Key findings
 
-- **No consecutive-over edge.** The best plan under the hypothetical rule is within one win-probability point of the best standard plan, in both innings and in either direction.
-- **No carry-over pressure.** After a high-dot over, the partner's next over brings neither more wickets ("gravity") nor more runs ("release valve").
-
-The engine built to run those tests turned out to be the useful part. Under **standard rules**, it finds bowling rotations that beat a sensible captain's template by a few win-probability points.
-
-## Headline results
-
-All scenarios are Rajasthan Royals at Sawai Mansingh Stadium, Jaipur. The bowlers are RR's top five by 2026 overs, each bowling 4 overs. Every plan is evaluated on 20,000 simulated innings, with common random numbers and a fresh seed that wasn't used to choose the plans.
+All engine results: Rajasthan Royals at Sawai Mansingh Stadium, Jaipur. Every plan is re-optimised, then scored on 20,000 simulated chases with common random numbers and a fresh seed that wasn't used to choose plans.
 
 | Question | Result |
 |---|---|
-| Does the consecutive-over rule help? | **No.** Rule B minus Rule A: −0.15 win points bowling first, +0.23 defending 200. Repeat runs show the same thing: under ±1 point. |
+| Does the consecutive-over rule (Rule B) beat standard rules (Rule A)? | **No.** Rule B − Rule A: −0.15 points bowling first, +0.23 defending 200 (original free LightGBM model). |
 | Does dot-ball pressure create wickets for the partner? | **No.** +0.020 wickets per over (95% CI −0.016 to +0.056). The test could detect a change of ±17%. |
-| Do batters "release" the pressure against the partner? | **No.** −0.21 runs in the partner's next over (95% CI −0.51 to +0.12). The test could detect a change of ±0.44 runs. |
-| Does the engine beat a sensible captain? | **Yes, modestly.** **+3.0 win-probability points** when defending 200, averaged over 5 model training seeds (the gain ranges from +2.0 to +4.5 across seeds). |
+| Do batters "release" the pressure against the partner? | **No.** −0.21 runs (95% CI −0.51 to +0.12). The test could detect a change of ±0.44 runs. |
+| Hot hand: after a wicket, is his next over cheaper? | **No clear effect.** −0.17 runs (95% CI −0.43 to +0.09); wickets ≈ 0 (MDE ±13%). |
+| Hot hand: after a tight over (≤ 4 runs)? | **Borderline.** −0.31 runs (95% CI −0.60 to +0.02); wickets ≈ 0. |
+| Do batters get "used to" a bowler within an innings? | **Yes.** After 1–5 balls of a bowler, the striker scores +0.87 runs per over (95% CI +0.65 to +1.09) and after 6–11 balls, +1.19 runs per over. A second straight over hands them more looks. |
+| Is a past wicket rate a skill that persists? | **No.** Split-half correlation of death wicket rate is −0.14; death economy is 0.46. The fitted wicket-skill term is zero in every phase. |
+| When is a consecutive-over card worth playing? | **Only at the death.** Elite bowler with 20–24 needed at over 19: **+6.2 to +6.9 points**. RR's best death pair: at most +2.4. Momentum card at the data's estimate: +0.2 to +0.8. |
+| Is a death-overs edge worth more than the same edge earlier? | **No.** The same economy edge was worth +1.31 at the death and +1.96 spread across the powerplay and middle overs. |
+| Does the engine beat a sensible captain's rotation? | **Yes, modestly.** **+1.98 ± 0.35 points** defending 200 (structured model). Most of the gain comes from giving Burger three of the last five overs. |
+| Is the engine's live win probability better than a simple model? | **No.** On 2026 chases its Brier score is +0.0074 worse than a logistic model (95% CI −0.003 to +0.019). |
 
-### Seed-stabilised result (defending 200)
-The ball model was trained five times, with seeds `SM_SEED` to `SM_SEED + 4`. Each model got its own simulator calibration and its own optimizer run (`seed_ensemble.py`).
+### 2027 Squad-Fit headline (`web/squad_fit.json`)
 
-| | Mean across 5 seeds | Spread across seeds |
-|---|---|---|
-| WPA of each seed's own optimal plan vs captain (data-led) | **+2.91 pts** | sd 0.97, range +1.88 to +3.99 |
-| WPA of each seed's own optimal plan vs captain (spearhead) | **+2.92 pts** | sd 0.98, range +1.88 to +4.16 |
-| WPA of the single most consistent plan vs captain (data-led) | **+3.03 pts** | sd 0.81, range +2.02 to +4.18 |
-| WPA of the single most consistent plan vs captain (spearhead) | **+3.04 pts** | sd 0.87, range +2.15 to +4.47 |
-| RR win %: most consistent plan vs captain templates | **55.7%** vs 52.7% | |
+- **Baseline XI:** Archer, Shami, Burger, Jadeja, Bishnoi. It wins **60.52%** of chases defending 200.
+  - No swap with another RR bowler beat it by more than 1 point with a confidence interval clear of zero.
+  - **Internal benchmark:** Sandeep Sharma in Bishnoi's slot is worth +0.65 ± 0.19, nearly as much as the best Indian auction option.
+- **Signal vs noise.** Only three candidates have both a positive estimate and a meaningful sample:
 
-The intervals within each model are about ±0.4 points; the spread across seeds is larger than that.
+| Candidate | Slot | WPA ± 95% band | Signal |
+|---|---|---|---|
+| Matheesha Pathirana | overseas, for Archer (3-OS: for Bishnoi) | +1.09 ± 2.41 (3-OS +1.35 ± 2.23) | 48% · 385 death balls |
+| Avesh Khan | Indian, for Bishnoi | +0.73 ± 2.06 | 46% · 354 death balls |
+| Trent Boult | overseas, for Archer (3-OS: for Bishnoi) | +0.70 ± 2.29 (3-OS +1.24 ± 1.97) | 33% · 205 death balls |
 
-**Most consistent sequence.** Every seed's optimal plan and top-5 shortlist were pooled (25 plans), and each plan was scored under all five models. This plan had the highest win percentage averaged across the five models:
-
-```
-1:BUR 2:ARC 3:BUR 4:ARC 5:BUR 6:ARC 7:BRI 8:JAD 9:BRI 10:JAD
-11:BRI 12:PUN 13:JAD 14:BRI 15:JAD 16:PUN 17:BUR 18:PUN 19:ARC 20:PUN
-```
-`ARC` Jofra Archer · `BUR` Nandre Burger · `BRI` Brijesh Sharma · `JAD` Ravindra Jadeja · `PUN` Yash Raj Punja
-
-Each seed's own optimal plan was different, and the top six pooled plans are within 0.3 points of each other on average. The pattern they share matters more than the exact order:
-- Burger and Archer bowl the whole powerplay.
-- Brijesh and Jadeja carry the middle overs.
-- Archer bowls the 19th.
+- **Every 95% band includes zero.** Once you count the uncertainty about each bowler's true skill, the engine can rank candidates but cannot promise any of them is an upgrade.
+- For every other bowler, empirical-Bayes shrinkage pulls the record most of the way to league average (signal under 30%). The tool reports those players as *role-insensitive* rather than assigning them a specific job.
 
 ## How it works
 
 ```
-Cricsheet JSON ─► parse ─► ball features ─► player form ─► LightGBM ball model
-                                                              │
-                         calibrated Monte Carlo simulator ◄───┘
-                                        │
-                beam-search DP optimizer ─► simulation selection ─► fresh-seed evaluation
+Cricsheet JSON ─► parse ─► ball features ─► leak-free player form
+                                                   │
+              context LightGBM  +  monotone bowler layer  (structured_model.py)
+                                                   │
+                     calibrated Monte Carlo simulator (match_engine.py)
+                                                   │
+   beam-search DP optimizer ─► simulation shortlist ─► fresh-seed 20,000-chase scoring
+                                                   │
+        scenario cards · hot-hand tests · live-WP check · 2027 Squad-Fit (squad_fit.py)
 ```
 
 1. **Ingestion and parsing** (`data_ingestion.py`, `data_parser.py`)
-   - Covers 293 matches and 69,764 deliveries.
-   - Counts legal balls properly (wides and no-balls don't count) and credits wickets to the right person (no bowler credit for run-outs).
+   - Legal-ball counting: wides and no-balls don't count.
+   - Bowler-credited wickets: no credit for run-outs.
    - Flags rain-shortened matches.
-   - Checks that every full-length match's target equals the first-innings total + 1.
-2. **Ball features** (`feature_engineering.py`): run rates, required rate, a rolling 12-ball dot percentage, striker balls faced, and wickets fallen. Every feature uses only balls already bowled.
-3. **Player form** (`player_features.py`): venue-adjusted bowler and striker stats, using only matches before the current one (see below).
-4. **Ball model** (`train_model.py`)
-   - A LightGBM multiclass model predicts each ball's outcome: 0, 1, 2, 3, 4, 6, wicket or extra.
-   - It trains on 2023–24, uses 2025 to pick the number of trees, refits on 2023–25, and tests on 2026.
-   - 2026 test log loss is 1.613, against 1.658 for a class-frequency baseline.
-5. **Simulator** (`match_engine.py`, `calibration.py`)
-   - A vectorized ball-by-ball Monte Carlo.
-   - Common random numbers give tight paired comparisons between plans.
-   - Calibrated against real innings (see below).
-6. **Optimizer** (`rr_optimizer.py`, `pitch_wpa.py`)
-   - Beam search with dynamic-programming state merging (width 200) generates candidate plans.
-   - The plans are ranked by simulated win probability, then the chosen plans are re-evaluated on a fresh seed to avoid the winner's curse.
+   - Checks that each full-length match's target equals the first-innings total + 1.
+2. **Features** (`feature_engineering.py`, `player_features.py`)
+   - Match state: run rate, required rate, rolling 12-ball dot %, striker balls faced, wickets.
+   - Venue-adjusted, phase-specific player form, computed only from matches before the current one.
+3. **Ball model** (`structured_model.py`)
+   - Predicts each ball's outcome (0/1/2/3/4/6/wicket/extra) as p_k ∝ p_ctx,k · exp(a·z_econ·runs_k + (b·z_wkt + c·z_econ)·1[wicket]), with one a, b, c per phase.
+   - p_ctx is a LightGBM model with no bowler inputs.
+   - a and b are bounded at ≥ 0, so a better bowler is never predicted to be worse.
+   - Training: context on 2023–24, layer fitted on 2025, context refit on 2023–25, tested on 2026.
+4. **Simulator** (`match_engine.py`, `calibration.py`)
+   - A vectorised ball-by-ball Monte Carlo.
+   - Each innings draws a match-conditions effect θ ~ N(μ, σ) and tilts every ball by exp(θ·runs).
+   - It can start mid-innings from any real match state.
+5. **Optimizer** (`rr_optimizer.py`)
+   - Beam search (width 200) with dynamic-programming state merging generates candidate plans that respect the 4-over quota and the no-consecutive-overs rule.
+   - Selection runs on separate seeds: 300 sims to screen, then 4,000 for the top 12.
+   - The chosen plans are then re-scored on a fresh seed to avoid the winner's curse.
+6. **Squad-Fit** (`squad_fit.py`)
+   - Phase-specific empirical-Bayes shrinkage.
+   - Phase eligibility: no invented roles.
+   - Overseas-slot rules, plus a separate 3-overseas-attack toggle.
+   - Every squad is re-optimised from scratch.
+   - Uncertainty combines simulation noise and ±1 posterior-sd skill bands.
 
-## Modelling details
+## Calibration and validation
 
-### Phase-specific Bayesian shrinkage
-Bowling changes by phase: powerplay (overs 1–6), middle (7–15) and death (16–20). That covers both the ball getting older and the job changing. So each bowler gets a separate, venue-adjusted economy and wicket rate for each phase, shrunk toward a prior:
-
-- **Regular in the phase:** shrunk toward the league phase average with a 60-ball prior.
-- **Thin sample (fewer than 60 balls):** shrunk toward the *75th-percentile* economy and *25th-percentile* wicket rate. This is a deliberately unfavourable prior.
-- **Out of role** (bowls the phase less often than a typical bowler): the prior weight grows to 60 / role_ratio² balls, and its target moves toward the unfavourable percentiles.
-
-The reason is **phase-selection bias**. Captains give a middle-overs spinner a death over only when conditions suit, so a few good death overs from a spinner are weak evidence. Without this correction, small, selection-biased samples outranked established death bowlers.
-
-### Calibration
-On its own, the ball model makes innings too alike: too few 140s and 230s. Its league-average attack defended 200 in about 67% of chases, against roughly 53% in reality.
-
-To fix this, each simulated innings draws a match-conditions effect θ ~ N(μ, σ) and tilts every ball's outcome probabilities by exp(θ · runs).
-
-- **Fit:** μ and σ are fitted only to the mean and spread of real first-innings totals.
-- **Check:** the calibrated simulator predicts 39.8% chase success at a target of 200, inside the real 95% interval (35.9–66.6%).
-
-### Innings 1 vs innings 2
-- **Innings 1 (bowling first):** win probability = 1 − P(a league-average side chases RR's total + 1), from a logistic fit on all full-length 2023–26 chases.
-- **Innings 2 (defending a target):** the simulation plays the chase out ball by ball, with run rate, required rate and wickets all moving. It ends when the target is reached, the side is all out, or the overs run out. A tie counts as half a win.
-
-### The release-valve test
-`release_valve.py` uses 10,147 consecutive over pairs. For each one, it regresses runs and wickets in over N+1 (always the partner's over) on whether over N had 4+ dots. The regression controls for over × innings, wickets down, run rate, and the partner's phase stats.
-
-- **Intervals:** 95% intervals come from a bootstrap that resamples whole matches.
-- **Minimum detectable effects** (80% power) are reported, so the null results come with the size of effect they rule out.
+| Check | Result |
+|---|---|
+| Ball model, 2026 test log loss | Structured 1.6136 · free LightGBM 1.6132 · context only 1.6140 · class-frequency baseline 1.6580 |
+| Innings-1 totals (the calibration target) | Real mean 190.3 / sd 35.6 → calibrated simulator 190.0 / 35.8 (raw simulator: 185.9 / 29.6) |
+| Chase success at target 200 (out of sample) | Raw simulator 31.5%, i.e. it defends 69% of the time and is **outside** the real 95% CI. Calibrated simulator: 38.3%, **inside** the real 35.9–66.6% interval (μ = +0.006, σ = 0.040) |
+| Live win probability on 2026 chases | Brier 0.1237 (engine) vs 0.1163 (logistic), not significantly different. Both underpredict 2026 chases: the 2026 chase win rate was 63.4%, against 45–51% in 2023–25. |
+| Seed stability (original free model) | The optimal plan differed under all 5 training seeds. The gain over the captain ranged from +1.9 to +4.0. This led to the move to the structured model. |
 
 ## Limitations
 
-- **Bowler identity is a weak signal.** In the data, only about 37% of a bowler's past death-over economy edge persists, and the model captures about 60% of that. This caps what any bowling plan can be worth.
-- **The exact optimal sequence isn't stable.** All five training seeds gave a different optimal plan, and the leading plans finish within a fraction of a point of each other. The gain over a captain's template holds up better (positive under every seed), but it still varies from about +2 to +4.5 points.
-- **The consistent plan gives Punja three death overs (16, 18 and 20).** Punja is a middle-overs spinner with very little death-over history (18 balls). All five models prefer this plan, but they share the same features and player stats, so agreement between seeds isn't independent evidence. Treat the death-over assignment as a hypothesis to test, not a recommendation.
-- **Simplifications:**
-  - batters are league-average;
-  - extras are simulated as wides;
-  - there are no batter-bowler matchups or left/right-hand effects;
-  - bowling roles are inferred from usage, because Cricsheet has no bowling-style field.
-- **The intervals are Monte Carlo intervals only.** They don't include uncertainty in the player statistics.
+- **Bowling only.** Batters are league average. Batting, finishing and all-rounder value are not modelled; that's the next module.
+- **No matchups.** There are no left- or right-hand batter terms and no pitch-turn or surface terms. That's why the engine is indifferent to dropping a second spinner such as Bishnoi.
+- **IPL 2023–26 only.** No T20I, franchise-league or domestic form after IPL 2026 is translated in. Uncapped players with no IPL record can't be valued.
+- **Bowler identity is a weak signal.** Death economy persists at r ≈ 0.46 and wicket rate not at all. Empirical-Bayes shrinkage is heavy (about 413 death balls before half of a raw edge counts as skill), so candidate WPAs are small and their bands wide.
+- **The exact optimal plan is not stable**; the leading plans finish within a fraction of a point of each other. Read the shared pattern, not the order of individual overs.
+- **Not included:** price, contract, fitness or form data. Extras are simulated as wides. The Rule A vs Rule B comparison ran on the original free LightGBM model.
+- **Live win probability:** not better than a logistic benchmark, and both missed 2026's shift toward successful chases.
 
 ## Tech stack
 
-Python 3.13 · pandas / NumPy / PyArrow · LightGBM · scikit-learn · SciPy (assignment-bound heuristic) · Monte Carlo simulation · Beam search with dynamic programming · matplotlib
+Python 3.13 · pandas / NumPy / PyArrow · LightGBM · scikit-learn · SciPy (bounded MLE, assignment bounds) · vectorised Monte Carlo · beam search with dynamic programming · empirical Bayes · match-clustered bootstrap · matplotlib
 
-## Running it
+## How to run
 
 ```bash
-python -m venv venv && venv/Scripts/activate      # or source venv/bin/activate
+python -m venv venv && venv/Scripts/activate      # or: source venv/bin/activate
 pip install -r requirements.txt
 
+# data and features
 python data_ingestion.py       # download Cricsheet IPL JSON (2023-2026)
-python data_parser.py          # flatten to data/processed_deliveries.csv/.parquet
-python feature_engineering.py  # ball-level features
-python player_features.py      # leak-free player form + current-form snapshot
-python train_model.py          # LightGBM ball model -> lgbm_model.pkl
-python calibration.py          # fit + validate the simulator
-python pitch_wpa.py            # captain baselines vs optimal engine (defending 200)
-python seed_ensemble.py        # 5 training seeds: averaged WPA + most consistent plan
+python data_parser.py          # -> data/processed_deliveries.csv / .parquet
+python feature_engineering.py  # ball-level match-state features
+python player_features.py      # leak-free, venue-adjusted, phase-specific player form
+
+# models and simulator
+python train_model.py          # free LightGBM ball model (benchmark) -> lgbm_model.pkl
+python structured_model.py     # context LightGBM + monotone bowler layer -> structured_model.pkl
+python calibration.py          # fit + validate match-conditions effect (uses IPL_BALL_MODEL, default structured)
+
+# analyses
 python rr_optimizer.py         # Rule A vs Rule B, both innings
-python release_valve.py        # pressure / release-valve test
+python pitch_wpa.py            # captain templates vs optimal engine (defending 200)
+python release_valve.py        # partner pressure / release-valve test (real data)
+python hot_hand.py             # momentum, familiarity, new-batter tests (real data)
+python scenario_engine.py      # leverage map, death-finish card, momentum card
+python wp_check.py             # live win-probability check on 2026 chases
+python moneyball.py            # death-specialist screen + "death edge vs early edge" control
+python squad_fit.py            # 2027 auction Squad-Fit -> web/squad_fit.json (~3 h on 10 workers)
 ```
 
-Supporting analyses:
-- `rr_audit.py`: roster and phase audit.
-- `sanity_matrix.py`: bowler × phase validation gate.
-- `phase_2_analysis.py` and `phase_5_gravity.py`: earlier gravity tests.
-- `simulator.py` and `rolling_simulator.py`: consecutive-over "trap" tests over a single block of overs.
+Set `IPL_BALL_MODEL=free` to run any engine script on the original LightGBM model.
+
+Earlier, superseded analyses kept for the record:
+- `seed_ensemble.py` and `phase_swap.py`: 5-seed free-model studies;
+- `rr_audit.py` and `sanity_matrix.py`: roster and phase validation;
+- `phase_2_analysis.py`, `phase_5_gravity.py`, `simulator.py` and `rolling_simulator.py`: first gravity and consecutive-over tests.
 
 ## Data
 
-Ball-by-ball data from [Cricsheet](https://cricsheet.org), used under its open data licence. Raw and processed data are not committed; they are re-created by the scripts above.
+Ball-by-ball data from [Cricsheet](https://cricsheet.org), used under its open data licence. Raw and processed data and trained model files are not committed; the scripts above re-create them.

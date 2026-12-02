@@ -25,6 +25,7 @@ league-average; a wicket brings a new batter on strike with 0 balls faced.
 """
 
 import json
+import os
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,7 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
 from player_features import PHASES
+from structured_model import STRUCTURED_PATH
 from train_model import FEATURES, MODEL_PATH, RRR_CAP
 
 # ---
@@ -49,7 +51,13 @@ TOTAL_BALLS = 120
 OUTCOME_RUNS = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "6": 6, "wicket": 0, "extra": 1}
 CHASE_TARGET_BAND = (185, 215)
 LEAGUE_AVG = "League Average"
-CALIBRATION_PATH = Path("data") / "sim_calibration.json"
+# Ball model: "structured" (context LightGBM + monotone bowler layer, structured_model.py; default)
+# or "free" (train_model.py). Set IPL_BALL_MODEL=free to reproduce the earlier free-model results.
+MODEL_KIND = os.environ.get("IPL_BALL_MODEL", "structured")
+assert MODEL_KIND in ("structured", "free"), MODEL_KIND
+BALL_MODEL_PATH = STRUCTURED_PATH if MODEL_KIND == "structured" else MODEL_PATH
+CALIBRATION_PATH = Path("data") / ("sim_calibration_structured.json" if MODEL_KIND == "structured"
+                                   else "sim_calibration.json")
 MAX_DELIVERIES = 200    # random numbers drawn per simulated innings
 SIM_CHUNK_ROWS = 80_000
 
@@ -104,7 +112,7 @@ def typical_states(df: pd.DataFrame, innings: int) -> pd.DataFrame:
 
 
 def load_context(calibrated: bool = True) -> Context:
-    with open(MODEL_PATH, "rb") as f:
+    with open(BALL_MODEL_PATH, "rb") as f:
         model = pickle.load(f)
     snap = pd.read_pickle(SNAPSHOT_PATH)
     df = pd.read_parquet(DATA_PATH)
@@ -245,12 +253,20 @@ def expected_over(ctx: Context, state: dict, names, over0: int, innings: int,
 # ---------------------------------------------------------------- Monte Carlo engine
 
 def simulate_innings(ctx: Context, schedules, innings: int, target: float | None,
-                     venue_mult: float, n_sims: int, seed: int) -> dict:
+                     venue_mult: float, n_sims: int, seed: int, start: dict | None = None) -> dict:
     """Simulate each 20-over schedule n_sims times.
 
     schedules: one schedule (list of 20 names) or a list of them. Returns arrays
     of shape (n_schedules, n_sims), squeezed to (n_sims,) for a single schedule.
-    Simulation i of every schedule uses the same random-number stream (seed)."""
+    Simulation i of every schedule uses the same random-number stream (seed).
+
+    start (optional): begin mid-innings instead of at ball 1, e.g.
+      {"score": 182, "wickets": 5, "legal": 108, "sf": 14, "nsf": 6, "dot_pct": 30}
+    (legal = legal balls already bowled; sf/nsf = balls faced by striker and
+    non-striker; dot_pct = % dots in the last 12 legal balls). Overs before
+    the start are never read, so the schedule can hold anything there.
+    Each value may also be an array of length n_sims (one state per
+    simulation), and "target" / "venue_mult" may be given per simulation."""
     single = isinstance(schedules[0], str)
     sched = np.array([schedules] if single else schedules)
     assert sched.ndim == 2 and sched.shape[1] == 20
@@ -258,13 +274,25 @@ def simulate_innings(ctx: Context, schedules, innings: int, target: float | None
     u_all = rng.random((n_sims, MAX_DELIVERIES))
     theta_all = ctx.tilt_mu + ctx.tilt_sigma * rng.standard_normal(n_sims)
     per_chunk = max(1, SIM_CHUNK_ROWS // n_sims)
-    parts = [_simulate_chunk(ctx, sched[i:i + per_chunk], u_all, theta_all, innings, target, venue_mult)
+    parts = [_simulate_chunk(ctx, sched[i:i + per_chunk], u_all, theta_all, innings, target, venue_mult, start)
              for i in range(0, len(sched), per_chunk)]
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     return {k: v[0] for k, v in out.items()} if single else out
 
 
-def _simulate_chunk(ctx, sched, u_all, theta_all, innings, target, venue_mult) -> dict:
+def with_bowler(ctx: Context, name: str, econ, wkt) -> Context:
+    """A copy of ctx with an extra (e.g. synthetic) bowler: econ / wkt = 3 phase values."""
+    from dataclasses import replace
+    if name in ctx.bowler_index:
+        i = ctx.bowler_index.get_loc(name)
+        pe, pw = ctx.phase_econ.copy(), ctx.phase_wkt.copy()
+        pe[i], pw[i] = econ, wkt
+        return replace(ctx, phase_econ=pe, phase_wkt=pw)
+    return replace(ctx, bowler_index=ctx.bowler_index.append(pd.Index([name])),
+                   phase_econ=np.vstack([ctx.phase_econ, econ]), phase_wkt=np.vstack([ctx.phase_wkt, wkt]))
+
+
+def _simulate_chunk(ctx, sched, u_all, theta_all, innings, target, venue_mult, start=None) -> dict:
     k, n_sims = len(sched), len(u_all)
     n = k * n_sims
     sched_of = np.repeat(np.arange(k), n_sims)      # row -> schedule
@@ -276,7 +304,25 @@ def _simulate_chunk(ctx, sched, u_all, theta_all, innings, target, venue_mult) -
     sf = np.zeros(n)
     nsf = np.zeros(n)
     window = np.zeros((n, 12), dtype=bool)
-    tgt = np.inf if target is None else target
+    tgt = np.full(n, np.inf if target is None else target, dtype=float)
+    vm = np.full(n, venue_mult, dtype=float)
+    if start is not None:
+        # Scalars apply to every simulation; arrays of length n_sims give each
+        # simulation its own state (repeated for every schedule).
+        def fill(x):
+            x = np.asarray(x, dtype=float)
+            return np.tile(x, k) if x.ndim else x
+        score[:] = fill(start["score"])
+        wickets[:] = fill(start["wickets"])
+        legal[:] = fill(start["legal"])
+        sf[:] = fill(start.get("sf", 0))
+        nsf[:] = fill(start.get("nsf", 0))
+        if "target" in start:
+            tgt[:] = fill(start["target"])
+        if "venue_mult" in start:
+            vm[:] = fill(start["venue_mult"])
+        n_dots = np.rint(12 * np.broadcast_to(fill(start.get("dot_pct", 0)), (n,)) / 100).astype(int)
+        window[:] = np.arange(12)[None, :] >= 12 - n_dots[:, None]
 
     while True:
         active = (legal < TOTAL_BALLS) & (wickets < 10) & (score < tgt)
@@ -287,7 +333,7 @@ def _simulate_chunk(ctx, sched, u_all, theta_all, innings, target, venue_mult) -
         names = sched[sched_of[idx], over0]
         X = build_X(ctx, score=score[idx], wickets=wickets[idx], legal=legal[idx],
                     striker_faced=sf[idx], dot_pct=100 * window[idx].mean(axis=1),
-                    names=names, over0=over0, innings=innings, target=target, venue_mult=venue_mult)
+                    names=names, over0=over0, innings=innings, target=tgt[idx], venue_mult=vm[idx])
         p = tilt(ctx, ctx.model.predict_proba(X), theta_all[sim_of[idx]])
         u = u_all[sim_of[idx], np.minimum(deliv[idx], MAX_DELIVERIES - 1)][:, None]
         out = (p.cumsum(axis=1) < u).sum(axis=1).clip(max=len(ctx.classes) - 1)
